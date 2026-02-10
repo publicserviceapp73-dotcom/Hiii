@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>লাভলী পয়েন্ট - এনিটাইম লাইভ</title>
+    
+    <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIuCmsuCmvuCmrOCmsuCngCDgpKrgpK_gpK_gpK7gpY3gpY8iLAogICJzaG9ydF9uYW1lIjogIuCmsuCmvuCmrOCmsuCngCDgpKrgpK_gpK_gpK7gpY3gpY8iLAogICJzdGFydF91cmwiOiAiLiIsCiAgImRpc3BsYXkiOiAic3RhbmRhbG9uZSIsCiAgImJhY2tncm91bmRfY29sb3IiOiAiIzAwMDAwMCIsCiAgInRoZW1lX2NvbG9yIjogIiMwMGU2NzYiLAogICJpY29ucyI6IFt7InNyYyI6ICJodHRwczovL2Nkbi1pY29ucy1wbmcuZmxhdGljb24uY29tLzUxMi8zMjU5LzMyNTk0NjEucG5nIiwic2l6ZXMiOiAiNTEyeDUxMiIsInR5cGUiOiAiaW1hZ2UvcG5nIn1dCn0=">
+    
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+
+    <style>
+        body { font-family: sans-serif; background: #000; color: #fff; text-align: center; padding: 20px; }
+        .card { background: #111; padding: 25px; border-radius: 20px; border: 1px solid #333; margin-top: 20px; }
+        #installBanner { display: none; background: #00e676; color: #000; padding: 15px; font-weight: bold; width: 100%; position: fixed; top: 0; left: 0; z-index: 1000; cursor: pointer; }
+        input { padding: 15px; width: 80%; border-radius: 10px; margin-bottom: 20px; background: #222; color: #fff; border: 1px solid #444; }
+        .btn-send { background: #ff1744; color: #fff; padding: 15px; width: 100%; border-radius: 10px; font-weight: bold; border: none; cursor: pointer; }
+        .room-item { background: #1a1a1a; padding: 15px; margin: 10px 0; border-radius: 15px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #333; }
+        .btn-receive { background: #2979ff; color: #fff; padding: 10px 20px; border-radius: 8px; border: none; }
+        #status { color: #00e676; margin-top: 15px; font-weight: bold; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+    <div id="installBanner" onclick="installApp()">📥 "লাভলী পয়েন্ট" অ্যাপটি ইন্সটল করুন</div>
+
+    <div class="card">
+        <h2 style="color: #00e676;">লাভলী পয়েন্ট</h2>
+        <input type="text" id="roomInput" placeholder="রুমের নাম দিন">
+        <button id="sendBtn" class="btn-send" onclick="startAlwaysOnBroadcast()">🔴 Start Anytime Broadcast</button>
+        <div id="status">সিস্টেম প্রস্তুত</div>
+    </div>
+
+    <div class="card">
+        <h3 style="text-align: left;">লাইভ লিস্ট:</h3>
+        <div id="roomList">খোঁজা হচ্ছে...</div>
+    </div>
+
+    <audio id="remoteAudio" autoplay playsinline></audio>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+            authDomain: "sasta-bazaar-5a1f6.firebaseapp.com",
+            databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+            projectId: "sasta-bazaar-5a1f6",
+            storageBucket: "sasta-bazaar-5a1f6.firebasestorage.app",
+            messagingSenderId: "109171472455",
+            appId: "1:109171472455:web:e1a20952f4bcb56e0a5962"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref("lovely_point_monitor");
+        const peer = new Peer({
+            config: {'iceServers': [{ url: 'stun:stun.l.google.com:19302' }, { url: 'stun:stun1.l.google.com:19302' }]}
+        });
+
+        // ১. স্ক্রিন বন্ধ হলেও কানেকশন সচল রাখার লজিক
+        async function stayAwake() {
+            if ('wakeLock' in navigator) {
+                try { await navigator.wakeLock.request('screen'); } catch (err) {}
+            }
+        }
+
+        db.on("value", (snapshot) => {
+            const listDiv = document.getElementById("roomList");
+            listDiv.innerHTML = "";
+            snapshot.forEach((child) => {
+                const room = child.key;
+                const pId = child.val().peerId;
+                listDiv.innerHTML += `<div class="room-item"><span>📡 ${room}</span><button class="btn-receive" onclick="connectInstant('${pId}')">কানেক্ট</button></div>`;
+            });
+        });
+
+        async function startAlwaysOnBroadcast() {
+            const name = document.getElementById("roomInput").value;
+            if (!name) return alert("রুমের নাম দিন");
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stayAwake(); // ফোনকে ঘুমাতে দেবে না
+                
+                peer.on('call', (call) => {
+                    call.answer(stream);
+                });
+
+                db.child(name).set({ peerId: peer.id, status: "live" });
+                document.getElementById("status").innerText = "সম্প্রচার চলছে (ব্যাকগ্রাউন্ডে সচল)";
+                document.getElementById("sendBtn").style.background = "#444";
+            } catch (err) { alert("মাইক্রোফোন পারমিশন দিন!"); }
+        }
+
+        function connectInstant(remoteId) {
+            const call = peer.call(remoteId, null); 
+            call.on('stream', (stream) => {
+                const audio = document.getElementById("remoteAudio");
+                audio.srcObject = stream;
+                audio.play();
+                document.getElementById("status").innerText = "🔊 লাইভ সাউন্ড শোনা যাচ্ছে";
+            });
+        }
+
+        // PWA Install Logic
+        let deferredPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault(); deferredPrompt = e;
+            document.getElementById('installBanner').style.display = 'block';
+        });
+
+        async function installApp() {
+            if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; }
+        }
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('data:application/javascript;base64,c2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsIGU9PmVzcmVzcG9uZFdpdGgoZmV0Y2goZS5yZXF1ZXN0KSkpOw==');
+        }
+    </script>
+</body>
+</html>
